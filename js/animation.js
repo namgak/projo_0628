@@ -11,6 +11,52 @@
     setupAirplaneAnimation();
     setupHeaderScroll();
     setupRevealAnimations();
+    setupBackgroundDecorations();
+  }
+
+  /* --- Dynamic Background Decorations --- */
+  function setupBackgroundDecorations() {
+    const sections = ['sectionAbout', 'sectionInput', 'sectionResult'];
+    const emojis = ['🌙', '⭐', '✨', '💤', '☁️', '✈️'];
+
+    sections.forEach(id => {
+      const section = document.getElementById(id);
+      if (!section) return;
+
+      // Create container if not exists
+      let bg = section.querySelector('.bg-decorations');
+      if (!bg) {
+        bg = document.createElement('div');
+        bg.className = 'bg-decorations';
+        section.appendChild(bg);
+      }
+
+      // Generate 8-12 floating background emojis per section
+      const count = 10;
+      for (let i = 0; i < count; i++) {
+        const el = document.createElement('div');
+        el.className = 'floating-particle';
+        
+        // Random emoji
+        el.textContent = emojis[Math.floor(Math.random() * emojis.length)];
+        
+        // Random position
+        el.style.left = `${5 + Math.random() * 90}%`;
+        el.style.top = `${5 + Math.random() * 90}%`;
+        
+        // Random opacity and size
+        el.style.opacity = `${0.03 + Math.random() * 0.08}`; // subtle
+        el.style.fontSize = `${1.2 + Math.random() * 1.5}rem`;
+        
+        // Random animation duration and delay
+        const duration = 20 + Math.random() * 20; // 20s to 40s
+        const delay = -Math.random() * 20; // start immediately
+        el.style.animation = `float ${duration}s linear infinite`;
+        el.style.animationDelay = `${delay}s`;
+
+        bg.appendChild(el);
+      }
+    });
   }
 
   /* --- Airplane Animation --- */

@@ -138,6 +138,7 @@
     if (step.id === 'dep-date' || step.id === 'arr-date') {
       const isDepart = step.id === 'dep-date';
       calendarInstance = new window.JetLagCalendar('calendarContainer', {
+        minDate: null, // Allow selecting any date freely (including past dates)
         onSelect: (date) => {
           if (isDepart) {
             selections.depDate = date;
@@ -387,41 +388,49 @@
   }
 
   function bindTimePickerEvents() {
-    // Hour select
-    document.querySelectorAll('.time-picker__option[data-hour]').forEach(option => {
-      option.addEventListener('click', () => {
-        const type = option.dataset.type;
-        const hour = parseInt(option.dataset.hour);
+    // Hour select — scoped to hour column only
+    const hourScroll = document.getElementById('hourScroll');
+    if (hourScroll) {
+      hourScroll.querySelectorAll('.time-picker__option[data-hour]').forEach(option => {
+        option.addEventListener('click', () => {
+          const type = option.dataset.type;
+          const hour = parseInt(option.dataset.hour);
 
-        if (type === 'dep') {
-          selections.depHour = hour;
-        } else {
-          selections.arrHour = hour;
-        }
+          if (type === 'dep') {
+            selections.depHour = hour;
+          } else {
+            selections.arrHour = hour;
+          }
 
-        document.querySelectorAll('.time-picker__option[data-hour]').forEach(el => el.classList.remove('selected'));
-        option.classList.add('selected');
-        updateNextButton();
+          // Only clear hour selections (not minute)
+          hourScroll.querySelectorAll('.time-picker__option').forEach(el => el.classList.remove('selected'));
+          option.classList.add('selected');
+          updateNextButton();
+        });
       });
-    });
+    }
 
-    // Minute select
-    document.querySelectorAll('.time-picker__option[data-minute]').forEach(option => {
-      option.addEventListener('click', () => {
-        const type = option.dataset.type;
-        const minute = parseInt(option.dataset.minute);
+    // Minute select — scoped to minute column only
+    const minuteScroll = document.getElementById('minuteScroll');
+    if (minuteScroll) {
+      minuteScroll.querySelectorAll('.time-picker__option[data-minute]').forEach(option => {
+        option.addEventListener('click', () => {
+          const type = option.dataset.type;
+          const minute = parseInt(option.dataset.minute);
 
-        if (type === 'dep') {
-          selections.depMinute = minute;
-        } else {
-          selections.arrMinute = minute;
-        }
+          if (type === 'dep') {
+            selections.depMinute = minute;
+          } else {
+            selections.arrMinute = minute;
+          }
 
-        document.querySelectorAll('.time-picker__option[data-minute]').forEach(el => el.classList.remove('selected'));
-        option.classList.add('selected');
-        updateNextButton();
+          // Only clear minute selections (not hour)
+          minuteScroll.querySelectorAll('.time-picker__option').forEach(el => el.classList.remove('selected'));
+          option.classList.add('selected');
+          updateNextButton();
+        });
       });
-    });
+    }
 
     // Scroll to selected
     ['hourScroll', 'minuteScroll'].forEach(id => {
@@ -531,6 +540,7 @@
   }
 
   function showResults(result, tripInfo) {
+    window.lastCalculatedResult = result;
     // Show result section
     const resultSection = document.getElementById('sectionResult');
     if (resultSection) {
@@ -547,6 +557,9 @@
     // Render components
     window.JetLagTimeline.renderSummaryCards('resultSummary', result);
     window.JetLagTimeline.renderTimeline('resultTimeline', result, tripInfo);
+    window.JetLagTimeline.renderSleepGuides('sleepGuidesGrid', result);
+    window.JetLagTimeline.drawSleepCycleGraph('sleepGraph', result);
+    window.JetLagTimeline.startCountdown(result);
     window.JetLagTimeline.renderTips('resultTips', result.recommendations);
 
     // Scroll to result section
@@ -564,6 +577,10 @@
     };
     renderProgress();
     renderStep();
+
+    if (window.jetLagCountdownInterval) {
+      clearInterval(window.jetLagCountdownInterval);
+    }
 
     const resultSection = document.getElementById('sectionResult');
     if (resultSection) {

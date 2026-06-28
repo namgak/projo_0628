@@ -43,6 +43,13 @@
       yearEl.textContent = new Date().getFullYear();
     }
 
+    // 7. Redraw sleep graph on theme change
+    window.addEventListener('themeChanged', () => {
+      if (window.lastCalculatedResult && document.getElementById('sectionResult').classList.contains('active')) {
+        window.JetLagTimeline.drawSleepCycleGraph('sleepGraph', window.lastCalculatedResult);
+      }
+    });
+
     console.log('✈️ JetLag Planner initialized successfully!');
   });
 })();

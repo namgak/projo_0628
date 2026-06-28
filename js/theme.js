@@ -15,6 +15,7 @@
     document.documentElement.setAttribute('data-theme', theme);
     localStorage.setItem(STORAGE_KEY, theme);
     updateToggleIcon(theme);
+    window.dispatchEvent(new CustomEvent('themeChanged', { detail: { theme } }));
   }
 
   function updateToggleIcon(theme) {

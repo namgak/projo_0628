@@ -12,7 +12,10 @@
       this.selectedDate = null;
       this.currentMonth = new Date().getMonth();
       this.currentYear = new Date().getFullYear();
-      this.minDate = options.minDate || new Date();
+      this.minDate = options.minDate !== undefined ? options.minDate : new Date();
+      if (this.minDate) {
+        this.minDate.setHours(0, 0, 0, 0);
+      }
       this.onSelect = options.onSelect || (() => {});
       this.render();
     }
@@ -56,7 +59,7 @@
         date.setHours(0, 0, 0, 0);
 
         const isToday = date.getTime() === today.getTime();
-        const isPast = date < today;
+        const isPast = this.minDate ? (date < this.minDate) : false;
         const isSelected = this.selectedDate &&
           date.getDate() === this.selectedDate.getDate() &&
           date.getMonth() === this.selectedDate.getMonth() &&

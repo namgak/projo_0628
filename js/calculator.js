@@ -1,24 +1,11 @@
 /* ============================================================
-   JetLag Planner — Sleep Calculator
+   JetLag Planner — Sleep Calculator (Enhanced)
    ============================================================ */
 
 (function() {
 
   /**
    * Calculate optimal sleep schedule based on travel details
-   * 
-   * @param {Object} params
-   * @param {number} params.departureUTC - Departure city UTC offset
-   * @param {number} params.arrivalUTC - Arrival city UTC offset
-   * @param {Date} params.departureDate - Departure date
-   * @param {number} params.departureHour - Departure hour (0-23)
-   * @param {number} params.departureMinute - Departure minute (0-59)
-   * @param {Date} params.arrivalDate - Arrival date
-   * @param {number} params.arrivalHour - Arrival hour (0-23)
-   * @param {number} params.arrivalMinute - Arrival minute (0-59)
-   * @param {string} params.activityType - 'immediate' | 'delayed' | 'rest'
-   * @param {number} params.activityDelay - Hours delay before activity (for 'delayed')
-   * @returns {Object} Sleep recommendation
    */
   function calculateSleep(params) {
     const {
@@ -48,44 +35,32 @@
 
     // 5. Determine when activity starts at destination (in arrival local time)
     let activityStartHour = arrivalHour;
-    let activityStartMinute = arrivalMinute;
 
     if (activityType === 'immediate') {
-      // Activity starts right after arrival (+1h for customs/transport)
       activityStartHour = arrivalHour + 1;
-      activityStartMinute = arrivalMinute;
     } else if (activityType === 'delayed') {
-      // Activity starts after specified delay
       activityStartHour = arrivalHour + (activityDelay || 2);
-      activityStartMinute = arrivalMinute;
     } else if (activityType === 'rest') {
-      // Rest first, then activity next morning (assume 9 AM)
       if (arrivalHour >= 18 || arrivalHour < 6) {
-        // Arriving late night / early morning - sleep then activity next morning
         activityStartHour = 9;
       } else {
-        // Arriving during day - rest a few hours then activity
         activityStartHour = arrivalHour + 4;
       }
     }
 
-    // Normalize hours
     if (activityStartHour >= 24) activityStartHour -= 24;
 
     // 6. Calculate optimal sleep window
-    // Target: 7-8 hours of sleep aligned with destination timezone
     const OPTIMAL_SLEEP_HOURS = 7.5;
-    const PREP_TIME = 1; // 1 hour preparation before activity
+    const PREP_TIME = 1;
 
-    // Target wake time = activity start - prep time
     let targetWakeHour = activityStartHour - PREP_TIME;
     if (targetWakeHour < 0) targetWakeHour += 24;
 
-    // Target sleep start = wake time - optimal sleep hours
     let targetSleepStartHour = targetWakeHour - OPTIMAL_SLEEP_HOURS;
     if (targetSleepStartHour < 0) targetSleepStartHour += 24;
 
-    // 7. Map sleep times back to departure timezone for "when to sleep" advice
+    // 7. Map sleep times back to departure timezone
     let sleepStartDepartureTZ = targetSleepStartHour - timezoneDiff;
     if (sleepStartDepartureTZ < 0) sleepStartDepartureTZ += 24;
     if (sleepStartDepartureTZ >= 24) sleepStartDepartureTZ -= 24;
@@ -94,69 +69,116 @@
     if (wakeTimeDepartureTZ < 0) wakeTimeDepartureTZ += 24;
     if (wakeTimeDepartureTZ >= 24) wakeTimeDepartureTZ -= 24;
 
-    // 8. Determine if sleep should happen before departure, during flight, or after
+    // 8. Determine sleep strategy
     let sleepStrategy;
-    const sleepStartInFlightHour = targetSleepStartHour - timezoneDiff;
-
     if (flightDurationHours >= OPTIMAL_SLEEP_HOURS) {
-      // Long flight - can sleep during flight
       sleepStrategy = 'during_flight';
     } else if (flightDurationHours >= 4) {
-      // Medium flight - partial sleep during flight + adjustment
       sleepStrategy = 'partial_flight';
     } else {
-      // Short flight - adjust sleep before departure
       sleepStrategy = 'before_departure';
     }
 
-    // 9. Calculate specific sleep periods
+    // 9. Calculate sleep periods, guides, and recommendations
     let sleepPeriods = [];
     let recommendations = [];
 
+    // ===== Detailed Sleep Guides =====
+    let preDepartureGuide = null;
+    let inFlightGuide = null;
+
     if (sleepStrategy === 'during_flight') {
-      // Calculate when to start sleeping during flight
-      const flightSleepStart = Math.max(0, flightDurationHours - OPTIMAL_SLEEP_HOURS - 0.5);
-      const flightSleepStartDep = departureHour + flightSleepStart;
+      const sleepAfterTakeoff = Math.max(0.5, Math.min(1.5, flightDurationHours * 0.1));
+      const flightSleepDuration = Math.min(OPTIMAL_SLEEP_HOURS, flightDurationHours - sleepAfterTakeoff - 0.5);
+      const wakeBeforeLanding = flightDurationHours - sleepAfterTakeoff - flightSleepDuration;
+
+      const flightSleepStartDep = departureHour + departureMinute / 60 + sleepAfterTakeoff;
 
       sleepPeriods.push({
         type: 'flight_sleep',
-        startHour: normalizeHour(flightSleepStartDep),
-        startMinute: departureMinute,
-        durationHours: Math.min(OPTIMAL_SLEEP_HOURS, flightDurationHours - 1),
+        startHour: normalizeHour(Math.floor(flightSleepStartDep)),
+        startMinute: Math.round((flightSleepStartDep % 1) * 60),
+        durationHours: Math.round(flightSleepDuration * 10) / 10,
         label: '기내 수면',
         timezone: 'departure'
       });
 
-      recommendations.push('이륙 후 식사를 마치면 바로 수면을 시작하세요.');
+      // Pre-departure guide: sleep normally but shift slightly
+      const preSleepHour = timezoneDiff > 0
+        ? normalizeHour(22 - Math.min(Math.abs(timezoneDiff), 3))
+        : normalizeHour(23 + Math.min(Math.abs(timezoneDiff), 2));
+      const preWakeHour = normalizeHour(preSleepHour + 7);
+
+      preDepartureGuide = {
+        bedtime: formatTime(Math.floor(preSleepHour), Math.round((preSleepHour % 1) * 60)),
+        wakeTime: formatTime(Math.floor(preWakeHour), 0),
+        sleepHours: 7,
+        advice: timezoneDiff > 0
+          ? `도착지 시간에 맞추기 위해 평소보다 ${Math.min(Math.abs(timezoneDiff), 3)}시간 일찍 취침하세요.`
+          : timezoneDiff < 0
+            ? `도착지 시간에 맞추기 위해 평소보다 ${Math.min(Math.abs(timezoneDiff), 2)}시간 늦게 취침하세요.`
+            : '평소 수면 패턴을 유지하세요.'
+      };
+
+      inFlightGuide = {
+        sleepAfterTakeoff: Math.round(sleepAfterTakeoff * 10) / 10,
+        sleepDuration: Math.round(flightSleepDuration * 10) / 10,
+        wakeBeforeLanding: Math.round(wakeBeforeLanding * 10) / 10,
+        sleepStartTime: formatTime(normalizeHour(Math.floor(flightSleepStartDep)), Math.round((flightSleepStartDep % 1) * 60)),
+        wakeUpTime: formatTime(normalizeHour(Math.floor(flightSleepStartDep + flightSleepDuration)), Math.round(((flightSleepStartDep + flightSleepDuration) % 1) * 60)),
+        advice: '이륙 후 기내식을 마치면 바로 수면을 시작하세요. 도착지 시간에 맞춘 수면이 시차 적응에 가장 효과적입니다.'
+      };
+
+      recommendations.push('아이마스크, 귀마개, 목베개를 준비하면 기내 수면 품질이 크게 향상됩니다.');
       recommendations.push('기내에서 도착지 시간에 맞춰 수면하는 것이 시차 적응에 효과적입니다.');
-      recommendations.push('아이마스크와 귀마개를 준비하면 기내 수면 품질을 높일 수 있습니다.');
     } else if (sleepStrategy === 'partial_flight') {
-      // Some sleep during flight + adjustment before
-      const flightSleepHours = Math.min(flightDurationHours - 1, 4);
+      const sleepAfterTakeoff = 1;
+      const flightSleepHours = Math.min(flightDurationHours - 1.5, 4);
+      const wakeBeforeLanding = Math.max(0.5, flightDurationHours - sleepAfterTakeoff - flightSleepHours);
+
+      const flightSleepStartDep = departureHour + departureMinute / 60 + sleepAfterTakeoff;
 
       sleepPeriods.push({
         type: 'flight_sleep',
-        startHour: normalizeHour(departureHour + 1),
-        startMinute: 0,
-        durationHours: flightSleepHours,
+        startHour: normalizeHour(Math.floor(flightSleepStartDep)),
+        startMinute: Math.round((flightSleepStartDep % 1) * 60),
+        durationHours: Math.round(flightSleepHours * 10) / 10,
         label: '기내 수면',
         timezone: 'departure'
       });
 
-      // If timezone is moving east (losing time), sleep earlier before departure
+      // Pre-departure guide: get extra sleep to compensate
+      const preSleepHour = timezoneDiff > 0
+        ? normalizeHour(21 - Math.min(Math.abs(timezoneDiff), 3))
+        : normalizeHour(23 + Math.min(Math.abs(timezoneDiff), 2));
+      const preSleepDuration = 8;
+      const preWakeHour = normalizeHour(preSleepHour + preSleepDuration);
+
+      preDepartureGuide = {
+        bedtime: formatTime(Math.floor(preSleepHour), 0),
+        wakeTime: formatTime(Math.floor(preWakeHour), 0),
+        sleepHours: preSleepDuration,
+        advice: `기내 수면이 ${flightSleepHours.toFixed(1)}시간으로 부족하므로, 출발 전날 충분히 수면하세요.`
+      };
+
+      inFlightGuide = {
+        sleepAfterTakeoff: sleepAfterTakeoff,
+        sleepDuration: Math.round(flightSleepHours * 10) / 10,
+        wakeBeforeLanding: Math.round(wakeBeforeLanding * 10) / 10,
+        sleepStartTime: formatTime(normalizeHour(Math.floor(flightSleepStartDep)), Math.round((flightSleepStartDep % 1) * 60)),
+        wakeUpTime: formatTime(normalizeHour(Math.floor(flightSleepStartDep + flightSleepHours)), Math.round(((flightSleepStartDep + flightSleepHours) % 1) * 60)),
+        advice: '비행 시간이 짧아 충분한 수면이 어렵습니다. 가능한 만큼 수면하세요.'
+      };
+
       if (timezoneDiff > 0) {
-        const preSleepHour = normalizeHour(departureHour - 3);
-        recommendations.push(`출발 전날 ${formatHour(normalizeHour(22 - Math.min(timezoneDiff, 4)))}시에 취침하세요.`);
         recommendations.push('동쪽으로 이동 시, 출발 며칠 전부터 1시간씩 일찍 자면 적응이 쉬워집니다.');
-      } else {
+      } else if (timezoneDiff < 0) {
         recommendations.push('서쪽으로 이동 시, 도착 후 저녁까지 잠을 참고 현지 시간에 맞춰 취침하세요.');
       }
-
       recommendations.push('기내에서 가능한 만큼 수면을 취하세요.');
     } else {
-      // Short flight - focus on pre-departure sleep adjustment
+      // Short flight
       if (timezoneDiff > 0) {
-        // Eastward: need to sleep earlier
         const adjustHours = Math.min(Math.abs(timezoneDiff), 3);
         const preSleepHour = normalizeHour(22 - adjustHours);
 
@@ -169,10 +191,15 @@
           timezone: 'departure'
         });
 
-        recommendations.push(`출발 전날 ${formatHour(preSleepHour)}시에 취침하여 도착지 시간에 적응하세요.`);
+        preDepartureGuide = {
+          bedtime: formatTime(Math.floor(preSleepHour), 0),
+          wakeTime: formatTime(normalizeHour(Math.floor(preSleepHour + OPTIMAL_SLEEP_HOURS)), 0),
+          sleepHours: OPTIMAL_SLEEP_HOURS,
+          advice: `도착지는 현재보다 ${Math.abs(timezoneDiff)}시간 빠릅니다. 평소보다 ${adjustHours}시간 일찍 취침하세요.`
+        };
+
         recommendations.push(`도착지는 현재보다 ${Math.abs(timezoneDiff)}시간 빠릅니다.`);
       } else if (timezoneDiff < 0) {
-        // Westward: need to sleep later
         const adjustHours = Math.min(Math.abs(timezoneDiff), 3);
         const preSleepHour = normalizeHour(23 + Math.min(adjustHours, 2));
 
@@ -185,7 +212,13 @@
           timezone: 'departure'
         });
 
-        recommendations.push(`출발 전날 평소보다 ${adjustHours}시간 늦게 취침하세요.`);
+        preDepartureGuide = {
+          bedtime: formatTime(Math.floor(normalizeHour(preSleepHour)), 0),
+          wakeTime: formatTime(normalizeHour(Math.floor(preSleepHour + OPTIMAL_SLEEP_HOURS)), 0),
+          sleepHours: OPTIMAL_SLEEP_HOURS,
+          advice: `도착지는 현재보다 ${Math.abs(timezoneDiff)}시간 느립니다. 평소보다 ${adjustHours}시간 늦게 취침하세요.`
+        };
+
         recommendations.push(`도착지는 현재보다 ${Math.abs(timezoneDiff)}시간 느립니다.`);
       } else {
         sleepPeriods.push({
@@ -197,8 +230,25 @@
           timezone: 'departure'
         });
 
+        preDepartureGuide = {
+          bedtime: '23:00',
+          wakeTime: '06:30',
+          sleepHours: OPTIMAL_SLEEP_HOURS,
+          advice: '시차가 없으므로 평소 수면 패턴을 유지하세요.'
+        };
+
         recommendations.push('시차가 없으므로 평소 수면 패턴을 유지하세요.');
       }
+
+      // Short flight: no meaningful in-flight sleep
+      inFlightGuide = {
+        sleepAfterTakeoff: 0,
+        sleepDuration: 0,
+        wakeBeforeLanding: 0,
+        sleepStartTime: '-',
+        wakeUpTime: '-',
+        advice: `비행 시간이 ${flightDurationHours.toFixed(1)}시간으로 짧아 기내 수면보다는 출발 전 수면 조절에 집중하세요.`
+      };
     }
 
     // General tips
@@ -208,12 +258,18 @@
       recommendations.push('카페인은 도착지 기준 오후 2시 이후에는 피하세요.');
     }
 
+    // 10. Generate sleep cycle data for graph
+    const sleepCycleData = generateSleepCycleData(flightDurationHours, sleepPeriods[0]);
+
     return {
       timezoneDiff,
       flightDurationHours: Math.round(flightDurationHours * 10) / 10,
       sleepStrategy,
       sleepPeriods,
       recommendations,
+      preDepartureGuide,
+      inFlightGuide,
+      sleepCycleData,
       targetSleepStart: {
         arrivalTZ: { hour: Math.floor(targetSleepStartHour), minute: Math.round((targetSleepStartHour % 1) * 60) },
         departureTZ: { hour: Math.floor(sleepStartDepartureTZ), minute: Math.round((sleepStartDepartureTZ % 1) * 60) }
@@ -224,8 +280,112 @@
       },
       optimalSleepHours: OPTIMAL_SLEEP_HOURS,
       activityStartHour,
+      departureDate,
+      arrivalDate,
       departure: { hour: departureHour, minute: departureMinute },
       arrival: { hour: arrivalHour, minute: arrivalMinute }
+    };
+  }
+
+  /**
+   * Generate sleep cycle data for the Canvas graph
+   * Simulates realistic ~90 minute sleep cycles with REM/N1/N2/N3 stages
+   */
+  function generateSleepCycleData(flightHours, sleepPeriod) {
+    if (!sleepPeriod || sleepPeriod.type === 'pre_departure' || sleepPeriod.type === 'normal') {
+      // Generate a default sleep cycle graph for reference
+      return generateDefaultCycles(flightHours, 0, flightHours);
+    }
+
+    const sleepStart = sleepPeriod.sleepAfterTakeoff !== undefined 
+      ? (sleepPeriod.startHour + sleepPeriod.startMinute / 60) 
+      : 0;
+    const sleepDuration = sleepPeriod.durationHours;
+
+    return generateDefaultCycles(flightHours, 0, sleepDuration);
+  }
+
+  /**
+   * Generate realistic sleep cycle points
+   * Each cycle: ~90 min = 1.5h
+   * Pattern per cycle: Awake → N1 → N2 → N3 → N2 → REM → light
+   * As night progresses, less N3, more REM
+   */
+  function generateDefaultCycles(totalHours, sleepStartH, sleepDurationH) {
+    // Sleep stages: 4 = Awake, 3 = REM, 2 = N1, 1 = N2, 0 = N3
+    const CYCLE_LENGTH = 1.5; // hours per cycle
+    const numCycles = Math.floor(sleepDurationH / CYCLE_LENGTH);
+    const points = []; // {time: hours, stage: 0-4}
+    const remPoints = []; // time positions where REM peaks occur
+    const recommendedZone = { start: sleepStartH, end: sleepStartH + sleepDurationH };
+
+    // Start awake
+    points.push({ time: 0, stage: 4 });
+
+    // Pre-sleep awake period
+    if (sleepStartH > 0) {
+      points.push({ time: sleepStartH - 0.1, stage: 4 });
+    }
+
+    // Generate each sleep cycle
+    for (let c = 0; c < Math.max(numCycles, 1); c++) {
+      const cycleStart = sleepStartH + c * CYCLE_LENGTH;
+      // As cycles progress: deeper N3 early, more REM later
+      const n3Depth = c < 2 ? 0 : (c < 4 ? 1 : 2); // 0=deep N3, 1=N2, 2=N1
+      const remDuration = 0.1 + c * 0.08; // REM gets longer in later cycles
+
+      // Fall asleep: Awake → N1
+      points.push({ time: cycleStart, stage: 4 });
+      points.push({ time: cycleStart + 0.15, stage: 2 }); // N1
+
+      // N1 → N2
+      points.push({ time: cycleStart + 0.3, stage: 1 }); // N2
+
+      // N2 → N3 (deepest, more prominent in early cycles)
+      if (c < 3) {
+        points.push({ time: cycleStart + 0.5, stage: 0 }); // N3
+        points.push({ time: cycleStart + 0.75, stage: 0 }); // N3 sustained
+      } else {
+        points.push({ time: cycleStart + 0.5, stage: 1 }); // Stay at N2 in later cycles
+        points.push({ time: cycleStart + 0.7, stage: 1 });
+      }
+
+      // Rise back up: N3 → N2 → REM
+      points.push({ time: cycleStart + 0.9, stage: 1 }); // N2
+      points.push({ time: cycleStart + 1.1, stage: 2 }); // N1
+      
+      // REM peak
+      const remTime = cycleStart + 1.3;
+      points.push({ time: remTime, stage: 3 }); // REM
+      remPoints.push(remTime);
+
+      // Brief awakening between cycles
+      if (c < numCycles - 1) {
+        points.push({ time: cycleStart + CYCLE_LENGTH - 0.05, stage: 3.5 });
+      }
+    }
+
+    // Final awakening
+    const sleepEnd = sleepStartH + sleepDurationH;
+    points.push({ time: sleepEnd - 0.1, stage: 2 });
+    points.push({ time: sleepEnd, stage: 4 });
+
+    // Post-sleep awake period
+    if (sleepEnd < totalHours) {
+      points.push({ time: totalHours, stage: 4 });
+    }
+
+    // Filter points within range and sort
+    const filtered = points
+      .filter(p => p.time >= 0 && p.time <= totalHours)
+      .sort((a, b) => a.time - b.time);
+
+    return {
+      points: filtered,
+      remPoints: remPoints.filter(t => t <= totalHours),
+      recommendedZone,
+      totalHours,
+      numCycles: Math.max(numCycles, 1)
     };
   }
 
@@ -246,7 +406,7 @@
   }
 
   function formatTime(hour, minute) {
-    return `${Math.floor(hour).toString().padStart(2, '0')}:${(minute || 0).toString().padStart(2, '0')}`;
+    return `${Math.floor(normalizeHour(hour)).toString().padStart(2, '0')}:${(minute || 0).toString().padStart(2, '0')}`;
   }
 
   window.JetLagCalculator = { calculateSleep, formatHour, formatTime, normalizeHour };
